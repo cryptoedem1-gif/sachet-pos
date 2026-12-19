@@ -65,14 +65,162 @@ function ensureCloudflareTunnel() {
   });
 }
 
-// Détection automatique d'un tunnel Cloudflare déjà actif
-try {
-  tunnelUrl = getActiveTunnelUrl();
-  if (tunnelUrl) {
-    console.log("🌐 Tunnel Cloudflare actif détecté :", tunnelUrl);
+// Détection automatique d'un tunnel Cloudflare déjà actif (uniquement en local Windows)
+if (!process.env.RENDER) {
+  try {
+    tunnelUrl = getActiveTunnelUrl();
+    if (tunnelUrl) {
+      console.log("🌐 Tunnel Cloudflare actif détecté :", tunnelUrl);
+    }
+    ensureCloudflareTunnel();
+  } catch (e) {}
+}
+
+// ============================================================================
+// PERSISTANCE CLOUD DB PERMANENTE (0 DÉPENDANCE NPM - FIREBASE / JSONBIN / SUPABASE)
+// Permet de ne JAMAIS perdre une vente même si Render redémarre ou s'endort
+// ============================================================================
+let cloudSyncState = {
+  enabled: false,
+  provider: 'local',
+  lastSyncAt: null,
+  lastError: null,
+  syncing: false
+};
+let cloudSyncTimer = null;
+
+function detectCloudProvider() {
+  if (process.env.FIREBASE_DB_URL) {
+    return { type: 'firebase', url: process.env.FIREBASE_DB_URL.replace(/\/+$/, ''), auth: process.env.FIREBASE_DB_AUTH || '' };
   }
-  ensureCloudflareTunnel();
-} catch (e) {}
+  if (process.env.JSONBIN_BIN_ID && process.env.JSONBIN_API_KEY) {
+    return { type: 'jsonbin', binId: process.env.JSONBIN_BIN_ID.trim(), apiKey: process.env.JSONBIN_API_KEY.trim() };
+  }
+  if (process.env.SUPABASE_URL && process.env.SUPABASE_KEY) {
+    return {
+      type: 'supabase',
+      url: process.env.SUPABASE_URL.replace(/\/+$/, ''),
+      key: process.env.SUPABASE_KEY.trim(),
+      table: process.env.SUPABASE_TABLE || 'sachet_pos_store'
+    };
+  }
+  return null;
+}
+
+async function hydrateFromCloud() {
+  const provider = detectCloudProvider();
+  if (!provider || typeof fetch !== 'function') {
+    cloudSyncState.enabled = false;
+    cloudSyncState.provider = 'local';
+    return;
+  }
+
+  cloudSyncState.enabled = true;
+  cloudSyncState.provider = provider.type;
+
+  try {
+    let remoteData = null;
+    if (provider.type === 'firebase') {
+      const authQuery = provider.auth ? `?auth=${encodeURIComponent(provider.auth)}` : '';
+      const res = await fetch(`${provider.url}/miakiara_db.json${authQuery}`);
+      if (res.ok) remoteData = await res.json();
+    } else if (provider.type === 'jsonbin') {
+      const res = await fetch(`https://api.jsonbin.io/v3/b/${provider.binId}/latest`, {
+        headers: { 'X-Master-Key': provider.apiKey }
+      });
+      if (res.ok) {
+        const j = await res.json();
+        remoteData = j && j.record ? j.record : null;
+      }
+    } else if (provider.type === 'supabase') {
+      const res = await fetch(`${provider.url}/rest/v1/${provider.table}?id=eq.main&select=payload`, {
+        headers: {
+          'apikey': provider.key,
+          'Authorization': `Bearer ${provider.key}`
+        }
+      });
+      if (res.ok) {
+        const rows = await res.json();
+        if (Array.isArray(rows) && rows[0] && rows[0].payload) {
+          remoteData = rows[0].payload;
+        }
+      }
+    }
+
+    if (remoteData && typeof remoteData === 'object' && Array.isArray(remoteData.products) && remoteData.products.length > 0) {
+      const tmpFile = DB_FILE + '.cloud.tmp';
+      fs.writeFileSync(tmpFile, JSON.stringify(remoteData, null, 2), 'utf8');
+      fs.renameSync(tmpFile, DB_FILE);
+      cloudSyncState.lastSyncAt = new Date().toISOString();
+      cloudSyncState.lastError = null;
+      console.log(`☁️ Base Cloud (${provider.type}) chargée avec succès : ${remoteData.products.length} articles, ${(remoteData.sales || []).length} ventes.`);
+    } else {
+      console.log(`☁️ Base Cloud (${provider.type}) vide au démarrage — envoi initial de db.json...`);
+      await pushDbToCloud(readDb());
+    }
+  } catch (err) {
+    cloudSyncState.lastError = err.message;
+    console.warn(`⚠️ Hydratation Cloud (${provider.type}) impossible, utilisation de db.json local:`, err.message);
+  }
+}
+
+async function pushDbToCloud(data) {
+  const provider = detectCloudProvider();
+  if (!provider || typeof fetch !== 'function') return;
+
+  cloudSyncState.syncing = true;
+  try {
+    let res;
+    if (provider.type === 'firebase') {
+      const authQuery = provider.auth ? `?auth=${encodeURIComponent(provider.auth)}` : '';
+      res = await fetch(`${provider.url}/miakiara_db.json${authQuery}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+    } else if (provider.type === 'jsonbin') {
+      res = await fetch(`https://api.jsonbin.io/v3/b/${provider.binId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Master-Key': provider.apiKey
+        },
+        body: JSON.stringify(data)
+      });
+    } else if (provider.type === 'supabase') {
+      res = await fetch(`${provider.url}/rest/v1/${provider.table}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': provider.key,
+          'Authorization': `Bearer ${provider.key}`,
+          'Prefer': 'resolution=merge-duplicates'
+        },
+        body: JSON.stringify({ id: 'main', payload: data, updated_at: new Date().toISOString() })
+      });
+    }
+
+    if (res && res.ok) {
+      cloudSyncState.lastSyncAt = new Date().toISOString();
+      cloudSyncState.lastError = null;
+    } else {
+      cloudSyncState.lastError = `HTTP ${res ? res.status : 'ERR'}`;
+    }
+  } catch (err) {
+    cloudSyncState.lastError = err.message;
+  } finally {
+    cloudSyncState.syncing = false;
+  }
+}
+
+function scheduleCloudSync(data) {
+  const provider = detectCloudProvider();
+  if (!provider) return;
+  if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(() => {
+    pushDbToCloud(data).catch(() => {});
+  }, 500);
+}
 
 // Ensure db.json exists
 if (!fs.existsSync(DB_FILE)) {
@@ -224,6 +372,9 @@ function writeDb(data) {
     const tmpFile = DB_FILE + '.tmp';
     fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf8');
     fs.renameSync(tmpFile, DB_FILE);
+
+    // 3. Synchronisation asynchrone vers le Cloud DB (si configuré)
+    scheduleCloudSync(data);
     return true;
   } catch (err) {
     console.error("Erreur critique d'écriture atomique db.json:", err);
@@ -290,6 +441,25 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
 
+  // Route API : Ping léger anti-veille (UptimeRobot / Cron)
+  if (pathname === '/api/ping' && method === 'GET') {
+    return sendJson(res, 200, {
+      ok: true,
+      service: 'MIAKIARA-POS',
+      uptime: Math.round(process.uptime()),
+      cloud: cloudSyncState,
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  // Route API : Statut Persistance Cloud DB
+  if (pathname === '/api/cloud-status' && method === 'GET') {
+    return sendJson(res, 200, {
+      ...cloudSyncState,
+      isRender: !!process.env.RENDER
+    });
+  }
+
   // Route API : Synchronisation en direct (heartbeat mtime)
   if (pathname === '/api/sync' && method === 'GET') {
     let lastUpdated = 0;
@@ -314,6 +484,30 @@ const server = http.createServer(async (req, res) => {
     db.settings = { ...db.settings, ...body };
     writeDb(db);
     return sendJson(res, 200, { success: true, settings: db.settings });
+  }
+
+  // Mise à jour rapide en lot des prix au sachet / gros
+  if (pathname === '/api/products/bulk-prices' && method === 'POST') {
+    const body = await parseBody(req);
+    const updates = Array.isArray(body.updates) ? body.updates : [];
+    const db = readDb();
+    let count = 0;
+
+    updates.forEach(u => {
+      const prod = db.products.find(p => String(p.id) === String(u.id));
+      if (!prod) return;
+      if (u.prix_detail_unite !== undefined && !isNaN(parseFloat(u.prix_detail_unite)) && parseFloat(u.prix_detail_unite) >= 0) {
+        prod.prix_detail_unite = Math.round(parseFloat(u.prix_detail_unite));
+        count++;
+      }
+      if (u.prix_gros !== undefined && !isNaN(parseFloat(u.prix_gros)) && parseFloat(u.prix_gros) >= 0) {
+        prod.prix_gros = Math.round(parseFloat(u.prix_gros));
+        prod.prix = prod.prix_gros;
+      }
+    });
+
+    writeDb(db);
+    return sendJson(res, 200, { success: true, updatedCount: count });
   }
 
   // --- SUPPLIERS API ---
@@ -1976,12 +2170,15 @@ const server = http.createServer(async (req, res) => {
   });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`=======================================================`);
-  console.log(` 🚀 SACHET-POS est en ligne avec succès !`);
-  console.log(` 🌐 Accès Principal : http://localhost:${PORT}`);
-  console.log(` 📦 Articles chargés : ${readDb().products.length} articles`);
-  console.log(`=======================================================`);
+hydrateFromCloud().finally(() => {
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`=======================================================`);
+    console.log(` 🚀 SACHET-POS est en ligne avec succès !`);
+    console.log(` 🌐 Accès Principal : http://localhost:${PORT}`);
+    console.log(` 📦 Articles chargés : ${readDb().products.length} articles`);
+    console.log(` ☁️ Stockage Cloud : ${cloudSyncState.enabled ? cloudSyncState.provider.toUpperCase() : 'Local (db.json)'}`);
+    console.log(`=======================================================`);
+  });
 });
 
 // Port secondaire automatique (5101) pour compatibilité absolue avec les raccourcis bureau et PWA Chrome

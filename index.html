@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="style.css?v=3.1_20261017">
+  <link rel="stylesheet" href="style.css?v=4.0_20261219">
 </head>
 <body class="bg-slate-100 text-slate-800 flex flex-col min-h-screen select-none">
 
@@ -90,18 +90,29 @@
     </div>
   </div>
 
+  <!-- BANDEAU MODE HORS-LIGNE / SYNCHRO AUTOMATIQUE -->
+  <div id="offline-sync-banner" class="hidden w-full bg-amber-500 text-slate-950 px-3 py-1.5 text-xs font-black flex items-center justify-between gap-2 z-50 shadow-md">
+    <div class="flex items-center gap-1.5 truncate">
+      <span id="offline-banner-icon">📡</span>
+      <span id="offline-banner-text">Mode Hors-Ligne actif — Vos ventes sont sécurisées sur ce téléphone.</span>
+    </div>
+    <button type="button" onclick="synchroniserVentesHorsLigne(true)" class="px-2.5 py-1 bg-slate-900 text-white rounded-lg text-[11px] font-bold whitespace-nowrap active:scale-95">
+      🔄 Synchroniser
+    </button>
+  </div>
+
   <!-- TOP HEADER -->
   <header class="bg-sky-800 text-white shadow-md flex-none z-20">
-    <div class="px-3 sm:px-4 py-2 flex items-center justify-between flex-wrap gap-2">
+    <div class="px-3 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between flex-wrap gap-1.5 sm:gap-2">
       <!-- Logo & Title -->
-      <div class="flex items-center space-x-2.5">
-        <img src="logo.png" alt="MIAKIARA Logo" class="h-10 w-10 sm:h-11 sm:w-11 object-contain rounded-xl bg-white p-0.5 shadow-md border border-sky-400">
+      <div class="flex items-center space-x-2">
+        <img src="logo.png" alt="MIAKIARA Logo" class="h-9 w-9 sm:h-11 sm:w-11 object-contain rounded-xl bg-white p-0.5 shadow-md border border-sky-400">
         <div>
-          <h1 class="text-base sm:text-lg font-black tracking-wide leading-tight flex items-center gap-1.5 sm:gap-2">
+          <h1 class="text-sm sm:text-lg font-black tracking-wide leading-tight flex items-center gap-1.5">
             MIAKIARA<span class="text-sky-300">POS</span>
-            <span class="text-[10px] sm:text-xs bg-sky-900 border border-sky-600 px-1.5 py-0.5 rounded-full font-medium text-sky-200">Gros & Détail</span>
+            <span class="vendeuse-mobile-compact-hide text-[10px] sm:text-xs bg-sky-900 border border-sky-600 px-1.5 py-0.5 rounded-full font-medium text-sky-200">Gros & Détail</span>
           </h1>
-          <p class="text-[11px] sm:text-xs text-sky-200" id="header-shop-name">Commerce de Sachets Plastiques & Emballages Togo</p>
+          <p class="vendeuse-mobile-compact-hide text-[11px] sm:text-xs text-sky-200" id="header-shop-name">Commerce de Sachets Plastiques & Emballages Togo</p>
         </div>
       </div>
 
@@ -130,8 +141,13 @@
       <!-- Quick Actions (Mobile Access, Expenses, Closure Z, Mode Vendeur, Backup, Audio) -->
       <div class="flex items-center space-x-1.5 sm:space-x-2 text-xs order-2 sm:order-3">
         <!-- Bascule Mode Vendeuse (Simple) / Mode Gérant -->
-        <button onclick="basculerModeVendeur()" id="btn-mode-vendeur" class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 border border-amber-400 rounded-lg font-black flex items-center gap-1 shadow transition text-xs" title="Basculer entre Mode Vendeuse Simple et Mode Gérant">
+        <button onclick="basculerModeVendeur()" id="btn-mode-vendeur" class="px-2 sm:px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 border border-amber-400 rounded-lg font-black flex items-center gap-1 shadow transition text-xs" title="Basculer entre Mode Vendeuse Simple et Mode Gérant">
           <span id="icon-mode-vendeur">⚡</span> <span id="label-mode-vendeur">Vendeuse</span>
+        </button>
+
+        <!-- Bouton Bilan du Soir WhatsApp 1-Clic (Accessible aussi en Mode Vendeuse sans montrer les marges) -->
+        <button onclick="envoyerBilanSoirWhatsApp()" id="btn-bilan-soir-wa" class="px-2 sm:px-2.5 py-1.5 bg-[#25D366] hover:bg-[#128C7E] text-white rounded-lg font-black flex items-center gap-1 shadow transition text-xs active:scale-95" title="Envoyer la recette du jour sur le WhatsApp du Patron en 1 clic">
+          <span>📤</span> <span class="hidden xs:inline sm:inline">Bilan Soir</span>
         </button>
 
         <!-- Bouton Dépenses Express (masqué pour vendeuse) -->
@@ -221,20 +237,20 @@
         <div id="pos-catalog-panel" class="w-full lg:w-7/12 xl:w-8/12 flex flex-col h-full border-r border-slate-200 bg-slate-50 relative">
           
           <!-- Sélecteur de Mode de Vente Simplifié : DÉTAIL (par défaut) vs GROS vs MONTANT -->
-          <div class="px-3 pt-2 bg-white flex-none">
-            <div class="flex flex-wrap items-center justify-between p-1.5 bg-slate-100 rounded-xl border border-slate-200 gap-1.5">
-              <span class="text-xs font-bold text-slate-700 pl-1 flex items-center gap-1">
+          <div id="pos-mode-bar-wrapper" class="px-2.5 sm:px-3 pt-1.5 sm:pt-2 bg-white flex-none">
+            <div class="flex flex-wrap items-center justify-between p-1 bg-slate-100 rounded-xl border border-slate-200 gap-1">
+              <span class="vendeuse-mobile-compact-hide text-xs font-bold text-slate-700 pl-1 flex items-center gap-1">
                 <span>🏷️</span> <span>Mode Vente :</span>
               </span>
               <div class="grid grid-cols-3 gap-1 flex-1 max-w-md w-full sm:w-auto">
-                <button type="button" id="btn-pos-mode-detail" onclick="setPosSaleMode('DETAIL')" class="py-1.5 px-2 rounded-lg text-xs font-black flex items-center justify-center gap-1 shadow transition bg-amber-600 text-white" title="Vente au détail par sachets individuels (Par défaut)">
-                  <span>🛍️</span> Au Sachet
+                <button type="button" id="btn-pos-mode-detail" onclick="setPosSaleMode('DETAIL')" class="py-1.5 px-2 rounded-lg text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 shadow transition bg-amber-600 text-white" title="Vente au détail par sachets individuels (Par défaut)">
+                  <span>🛍️</span> Sachet
                 </button>
-                <button type="button" id="btn-pos-mode-gros" onclick="setPosSaleMode('GROS')" class="py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition bg-white text-slate-700 border border-slate-300 hover:bg-slate-50" title="Vente par Adaka entier au tarif de gros">
-                  <span>📦</span> Adaka (Gros)
+                <button type="button" id="btn-pos-mode-gros" onclick="setPosSaleMode('GROS')" class="py-1.5 px-2 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition bg-white text-slate-700 border border-slate-300 hover:bg-slate-50" title="Vente par Adaka entier au tarif de gros">
+                  <span>📦</span> Adaka
                 </button>
-                <button type="button" id="btn-pos-mode-montant" onclick="setPosSaleMode('MONTANT')" class="py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-50" title="Vente au détail par montant encaissé (200F, 400F, 600F...)">
-                  <span>💵</span> Montant Libre
+                <button type="button" id="btn-pos-mode-montant" onclick="setPosSaleMode('MONTANT')" class="py-1.5 px-2 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 transition bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-50" title="Vente au détail par montant encaissé (200F, 400F, 600F...)">
+                  <span>💵</span> Montant
                 </button>
               </div>
             </div>
@@ -292,16 +308,16 @@
 
           <!-- Floating mobile cart button when in catalog view -->
           <div id="mobile-floating-cart-bar" class="lg:hidden absolute bottom-2 left-2 right-2 z-30 hidden shadow-2xl">
-            <div class="bg-slate-900 text-white p-2 rounded-2xl flex items-center justify-between gap-2 border-2 border-white shadow-2xl">
-              <button type="button" onclick="setMobilePosTab('cart')" class="flex-1 flex items-center gap-2 text-left pl-1">
+            <div class="bg-slate-900 text-white p-2 rounded-2xl flex items-center justify-between gap-1.5 border-2 border-white shadow-2xl">
+              <button type="button" onclick="setMobilePosTab('cart')" class="flex-1 flex items-center gap-2 text-left pl-1 min-w-0">
                 <span class="text-xl">🛒</span>
-                <div>
-                  <div class="text-[11px] text-slate-300 font-bold"><span id="floating-cart-count">0</span> sachet(s) au panier</div>
+                <div class="truncate">
+                  <div class="text-[10px] text-slate-300 font-bold"><span id="floating-cart-count">0</span> article(s) — Modifier</div>
                   <div class="text-sm font-black text-amber-300" id="floating-cart-total">0 FCFA</div>
                 </div>
               </button>
-              <button type="button" onclick="openCheckoutModal()" class="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black rounded-xl text-xs shadow flex items-center gap-1.5 transition whitespace-nowrap">
-                <span>💵</span> ENCAISSER
+              <button type="button" onclick="quickCashCheckout()" class="py-2.5 px-3.5 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black rounded-xl text-xs shadow flex items-center gap-1 transition whitespace-nowrap">
+                <span>⚡</span> PAYÉ ESPÈCES
               </button>
             </div>
           </div>
@@ -314,6 +330,7 @@
             <div class="flex items-center justify-between">
               <h2 class="font-black text-slate-800 flex items-center gap-1.5 text-sm">
                 <span>🛒</span> Ticket : <span id="cart-active-client-label" class="text-sky-700 font-black">Client 1</span> (<span id="cart-item-count">0</span>)
+                <button type="button" onclick="renommerPanierActif()" class="text-[11px] bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 px-1.5 py-0.5 rounded-lg font-bold" title="Donner un nom ou un repère à ce client (ex: Tanti Afi)">✏️</button>
               </h2>
               <div class="flex items-center gap-1">
                 <button type="button" onclick="clearCart()" class="text-xs text-rose-600 hover:text-rose-800 font-bold px-2 py-1 rounded-lg border border-rose-200 hover:bg-rose-50" title="Vider le ticket actuel">
@@ -360,10 +377,15 @@
               </div>
             </div>
 
-            <!-- Checkout Button -->
-            <button onclick="openCheckoutModal()" id="btn-checkout" class="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed text-white font-black rounded-xl shadow-lg flex items-center justify-center gap-2 text-base transition">
-              <span>💵</span> ENCAISSER LA COMMANDE
-            </button>
+            <!-- Checkout Buttons (1-Clic Espèces + Options Monnaie/Crédit) -->
+            <div class="space-y-1.5">
+              <button onclick="quickCashCheckout()" id="btn-quick-cash" disabled class="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed text-white font-black rounded-xl shadow-lg flex items-center justify-center gap-2 text-base transition">
+                <span>⚡</span> PAYÉ ESPÈCES (1 CLIC)
+              </button>
+              <button onclick="openCheckoutModal()" id="btn-checkout" class="w-full py-2 bg-sky-50 hover:bg-sky-100 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed text-sky-900 border border-sky-300 font-bold rounded-xl flex items-center justify-center gap-1.5 text-xs transition">
+                <span>💳</span> Rendre Monnaie / Mobile Money / Crédit
+              </button>
+            </div>
           </div>
         </div>
 
@@ -793,6 +815,9 @@
 
         <!-- Boutons d'Action Stock (Grille tactile responsive sur Smartphone, ligne flex sur PC) -->
         <div class="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full md:w-auto">
+          <button onclick="ouvrirModalAjustementPrixRapide()" class="masquer-mode-vendeur px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 shadow transition active:scale-95" title="Corriger rapidement les vrais prix au sachet de tous vos articles">
+            <span>🏷️</span> <span>Prix au Sachet</span>
+          </button>
           <button onclick="openModalAddProduct()" class="px-3 py-2 bg-sky-700 hover:bg-sky-800 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1 shadow transition active:scale-95">
             <span>➕</span> <span>Nouvel Article</span>
           </button>
@@ -1183,10 +1208,30 @@
               <label class="block font-semibold text-slate-600 mb-1">Message de bas de ticket</label>
               <input type="text" id="param-receipt-footer" class="w-full p-2 border border-slate-300 rounded-lg">
             </div>
+            <div class="md:col-span-2 bg-emerald-50 border border-emerald-200 p-3 rounded-xl">
+              <label class="block font-bold text-emerald-900 mb-1">📱 Numéro WhatsApp du Patron (pour le bouton « Bilan Soir »)</label>
+              <input type="text" id="param-patron-whatsapp" placeholder="Ex: 22890333328 (avec indicatif 228 sans +)" class="w-full p-2 border border-emerald-300 rounded-lg bg-white font-mono">
+              <p class="text-[11px] text-emerald-700 mt-1">Le soir, quand Madame appuie sur <strong>« 📤 Bilan Soir »</strong>, la recette du jour sera prête à envoyer directement sur ce numéro WhatsApp.</p>
+            </div>
           </div>
           <button onclick="saveShopSettings()" class="px-4 py-2 bg-sky-700 hover:bg-sky-800 text-white rounded-lg text-xs font-bold shadow">
             💾 Enregistrer les Modifications
           </button>
+        </div>
+
+        <!-- Statut Sauvegarde Cloud 24h/24 (Render) -->
+        <div id="cloud-persistence-status-card" class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between border-b pb-2">
+            <h3 class="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+              <span>☁️</span> Persistance Cloud 24h/24 & Réveil Automatique
+            </h3>
+            <span id="badge-cloud-status" class="text-[11px] font-black px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">Vérification...</span>
+          </div>
+          <p id="text-cloud-status-detail" class="text-xs text-slate-600">Vérification de la base de données Cloud...</p>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-600 space-y-1">
+            <div><strong>URL Ping Anti-Veille (UptimeRobot gratuit) :</strong> <code class="bg-white px-1.5 py-0.5 rounded border text-sky-800 select-all" id="text-ping-url">https://sachet-pos.onrender.com/api/ping</code></div>
+            <div><strong>Variables Cloud supportées sur Render :</strong> <code>FIREBASE_DB_URL</code> ou <code>JSONBIN_BIN_ID</code> + <code>JSONBIN_API_KEY</code> ou <code>SUPABASE_URL</code> + <code>SUPABASE_KEY</code>.</div>
+          </div>
         </div>
 
         <!-- Sécurité & Mot de passe -->
@@ -3042,7 +3087,39 @@
     </div>
   </div>
 
+  <!-- ========================================== -->
+  <!-- MODAL : AJUSTEMENT RAPIDE DES PRIX AU SACHET -->
+  <!-- ========================================== -->
+  <div id="modal-bulk-prices" class="fixed inset-0 modal-backdrop hidden items-center justify-center z-[100000] p-3">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="p-4 bg-amber-600 text-white flex items-center justify-between">
+        <div>
+          <h3 class="font-black text-base flex items-center gap-1.5"><span>🏷️</span> Ajuster les Vrais Prix au Sachet</h3>
+          <p class="text-[11px] text-amber-100">Corrigez en 1 fois les prix unitaires courants pour que Madame n'ait plus à les retaper.</p>
+        </div>
+        <button type="button" onclick="fermerModalAjustementPrixRapide()" class="text-white/80 hover:text-white text-xl font-bold px-2">✕</button>
+      </div>
+
+      <div class="p-3 bg-slate-50 border-b border-slate-200">
+        <input type="text" id="bulk-price-search" oninput="renderBulkPricesTable()" placeholder="🔍 Filtrer un sachet (Glaçon, Kavi, 5F, Foutou...)" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium bg-white">
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-3 space-y-2" id="bulk-prices-list">
+        <!-- Populated dynamically -->
+      </div>
+
+      <div class="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+        <button type="button" onclick="fermerModalAjustementPrixRapide()" class="px-4 py-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-xl text-xs">
+          Annuler
+        </button>
+        <button type="button" onclick="sauvegarderTousLesPrixSachets()" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-black rounded-xl text-xs shadow-lg flex items-center gap-1.5">
+          <span>💾</span> Tout Enregistrer dans le Catalogue
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Application Logic -->
-  <script src="app.js?v=3.5_20261031_calcul"></script>
+  <script src="app.js?v=4.0_20261219"></script>
 </body>
 </html>

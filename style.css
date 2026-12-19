@@ -174,3 +174,64 @@ body.mode-vendeur-actif .flouter-mode-vendeur {
   touch-action: manipulation;
 }
 
+/* Masquer les barres de défilement horizontales sur les pilules tactiles */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Pastilles visuelles de couleur de sachet (reconnaissance en 1 seconde) */
+.sachet-color-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  display: inline-block;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.sachet-color-noir {
+  background: #111827;
+  border: 2px solid #475569;
+}
+.sachet-color-bleu {
+  background: #2563eb;
+  border: 2px solid #93c5fd;
+}
+.sachet-color-transparent {
+  background: linear-gradient(135deg, #ffffff 30%, #e0f2fe 100%);
+  border: 2px solid #7dd3fc;
+}
+.sachet-color-multicolor {
+  background: conic-gradient(#ef4444, #f59e0b, #10b981, #3b82f6, #a855f7, #ef4444);
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px #cbd5e1;
+}
+.sachet-color-default {
+  background: #cbd5e1;
+  border: 2px solid #94a3b8;
+}
+
+/* Boutons Prix Rapides dans le panier (0 clavier nécessaire) */
+.price-chip-btn {
+  touch-action: manipulation;
+  user-select: none;
+  transition: transform 0.08s ease, background-color 0.1s ease;
+}
+.price-chip-btn:active {
+  transform: scale(0.92);
+}
+
+/* Mode Vendeuse Ultra-Épuré sur Smartphone : 80% de l'écran pour les sachets */
+@media (max-width: 768px) {
+  body.mode-vendeur-actif #pos-mode-bar-wrapper {
+    padding-top: 4px !important;
+  }
+  body.mode-vendeur-actif .vendeuse-mobile-compact-hide {
+    display: none !important;
+  }
+}
+
+
