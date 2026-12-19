@@ -90,6 +90,14 @@ let cloudSyncState = {
 let cloudSyncTimer = null;
 
 function detectCloudProvider() {
+  if (process.env.GITHUB_GIST_ID && process.env.GITHUB_TOKEN) {
+    return {
+      type: 'github_gist',
+      gistId: process.env.GITHUB_GIST_ID.trim(),
+      token: process.env.GITHUB_TOKEN.trim(),
+      filename: process.env.GITHUB_GIST_FILE || 'miakiara_db.json'
+    };
+  }
   if (process.env.FIREBASE_DB_URL) {
     return { type: 'firebase', url: process.env.FIREBASE_DB_URL.replace(/\/+$/, ''), auth: process.env.FIREBASE_DB_AUTH || '' };
   }
@@ -120,7 +128,31 @@ async function hydrateFromCloud() {
 
   try {
     let remoteData = null;
-    if (provider.type === 'firebase') {
+    if (provider.type === 'github_gist') {
+      const res = await fetch(`https://api.github.com/gists/${provider.gistId}`, {
+        headers: {
+          'Authorization': `Bearer ${provider.token}`,
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': 'MIAKIARA-POS'
+        }
+      });
+      if (res.ok) {
+        const gist = await res.json();
+        const fileObj = gist && gist.files && (gist.files[provider.filename] || Object.values(gist.files)[0]);
+        if (fileObj) {
+          let rawText = fileObj.content || '';
+          if (fileObj.truncated && fileObj.raw_url) {
+            const rawRes = await fetch(fileObj.raw_url, {
+              headers: { 'Authorization': `Bearer ${provider.token}`, 'User-Agent': 'MIAKIARA-POS' }
+            });
+            if (rawRes.ok) rawText = await rawRes.text();
+          }
+          if (rawText && rawText.trim().startsWith('{')) {
+            remoteData = JSON.parse(rawText);
+          }
+        }
+      }
+    } else if (provider.type === 'firebase') {
       const authQuery = provider.auth ? `?auth=${encodeURIComponent(provider.auth)}` : '';
       const res = await fetch(`${provider.url}/miakiara_db.json${authQuery}`);
       if (res.ok) remoteData = await res.json();
@@ -171,7 +203,24 @@ async function pushDbToCloud(data) {
   cloudSyncState.syncing = true;
   try {
     let res;
-    if (provider.type === 'firebase') {
+    if (provider.type === 'github_gist') {
+      res = await fetch(`https://api.github.com/gists/${provider.gistId}`, {
+        method: 'PATCH',
+        headers: {
+          'Authorization': `Bearer ${provider.token}`,
+          'Accept': 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          'User-Agent': 'MIAKIARA-POS'
+        },
+        body: JSON.stringify({
+          files: {
+            [provider.filename]: {
+              content: JSON.stringify(data, null, 2)
+            }
+          }
+        })
+      });
+    } else if (provider.type === 'firebase') {
       const authQuery = provider.auth ? `?auth=${encodeURIComponent(provider.auth)}` : '';
       res = await fetch(`${provider.url}/miakiara_db.json${authQuery}`, {
         method: 'PUT',
@@ -217,9 +266,10 @@ function scheduleCloudSync(data) {
   const provider = detectCloudProvider();
   if (!provider) return;
   if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+  const delayMs = provider.type === 'github_gist' ? 1500 : 500;
   cloudSyncTimer = setTimeout(() => {
     pushDbToCloud(data).catch(() => {});
-  }, 500);
+  }, delayMs);
 }
 
 // Ensure db.json exists
